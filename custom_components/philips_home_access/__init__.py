@@ -6,11 +6,16 @@ from homeassistant.components.persistent_notification import async_create as per
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.issue_registry import IssueSeverity
 
-from .const import DOMAIN
+from .const import BASIC_REGIONS, DOMAIN
 
 _LOGGER = logging.getLogger(__name__)
 PLATFORMS = ["lock", "sensor", "switch", "number"]
 ISSUE_AUTH = "auth_invalid"
+
+def _platforms(entry):
+    if entry.data["region"] in BASIC_REGIONS:
+        return ["lock", "sensor"]
+    return PLATFORMS
 
 def _issue_id(entry_id: str) -> str:
     return f"{ISSUE_AUTH}_{entry_id}"
@@ -79,8 +84,8 @@ async def async_setup_entry(hass, entry):
     hass.data[DOMAIN][f"{entry.entry_id}_auth_invalid"] = False
     hass.data[DOMAIN][f"{entry.entry_id}_update_listener"] = entry.add_update_listener(_async_reload_entry)
 
-    _LOGGER.debug("Forwarding entry %s to platforms: %s", entry.entry_id, PLATFORMS)
-    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    _LOGGER.debug("Forwarding entry %s to platforms: %s", entry.entry_id, _platforms(entry))
+    await hass.config_entries.async_forward_entry_setups(entry, _platforms(entry))
 
     async def _auth_watchdog(now):
         try:
@@ -88,15 +93,19 @@ async def async_setup_entry(hass, entry):
             devices = await hass.async_add_executor_job(api.get_devices)
             _LOGGER.debug("Auth watchdog device count for entry %s: %s", entry.entry_id, len(devices))
 
-            if not devices:
-                return
+            if entry.data["region"] in BASIC_REGIONS:
+                # No attribute query here; judge the session by the device list response.
+                resp = {"code": api.device_list_code}
+            else:
+                if not devices:
+                    return
 
-            esn = devices[0].get("wifiSN")
-            if not esn:
-                _LOGGER.debug("Auth watchdog found first device without wifiSN")
-                return
+                esn = devices[0].get("wifiSN")
+                if not esn:
+                    _LOGGER.debug("Auth watchdog found first device without wifiSN")
+                    return
 
-            resp = await hass.async_add_executor_job(api.query_device_attr, esn)
+                resp = await hass.async_add_executor_job(api.query_device_attr, esn)
             _LOGGER.debug("Auth watchdog attr query response code=%s", resp.get("code") if isinstance(resp, dict) else None)
 
             if isinstance(resp, dict) and str(resp.get("code")) == "444":
@@ -124,7 +133,7 @@ async def async_unload_entry(hass, entry):
     if unsub_update_listener:
         unsub_update_listener()
 
-    unload_ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    unload_ok = await hass.config_entries.async_unload_platforms(entry, _platforms(entry))
     if unload_ok:
         hass.data[DOMAIN].pop(entry.entry_id, None)
     return unload_ok

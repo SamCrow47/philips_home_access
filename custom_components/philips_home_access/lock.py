@@ -2,10 +2,11 @@ import logging
 from datetime import datetime, timedelta
 
 from homeassistant.components.lock import LockEntity
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.device_registry import DeviceInfo
 
 from .const import CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL_MINUTES
-from .const import DOMAIN
+from .const import COMMANDS_DISABLED_REGIONS, DOMAIN
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -50,7 +51,14 @@ class PhilipsHomeAccessLock(LockEntity):
         )
         self._attr_scan_interval = timedelta(minutes=interval_minutes)
 
+    def _check_commands_enabled(self):
+        if self._api.region_code in COMMANDS_DISABLED_REGIONS:
+            raise HomeAssistantError(
+                f"Lock/unlock is not yet supported for region {self._api.region_code}; use the Philips app."
+            )
+
     async def async_lock(self, **kwargs):
+        self._check_commands_enabled()
         _LOGGER.warning("lock: lock requested for esn=%s", self._esn)
         self._skip_poll_until = datetime.utcnow() + timedelta(seconds=30)
         resp = await self.hass.async_add_executor_job(self._api.set_lock_state, self._esn, True)
@@ -60,6 +68,7 @@ class PhilipsHomeAccessLock(LockEntity):
         self.async_write_ha_state()
 
     async def async_unlock(self, **kwargs):
+        self._check_commands_enabled()
         _LOGGER.warning("lock: unlock requested for esn=%s", self._esn)
         self._skip_poll_until = datetime.utcnow() + timedelta(seconds=30)
         resp = await self.hass.async_add_executor_job(self._api.set_lock_state, self._esn, False)
@@ -79,6 +88,8 @@ class PhilipsHomeAccessLock(LockEntity):
                 if device.get("wifiSN") == self._esn:
                     self._attr_is_locked = (device.get("openStatus") == 1)
                     return
+            # Missing from the list (e.g. expired session): don't keep showing a stale state.
+            self._attr_available = False
         except Exception as err:
             _LOGGER.exception("Update failed: %s", err)
             self._attr_available = False

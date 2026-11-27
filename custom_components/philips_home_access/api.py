@@ -7,7 +7,14 @@ import logging
 
 _LOGGER = logging.getLogger(__name__)
 
-from .const import RSA_HEX_KEY, RSA_PRIVATE_SIGN
+from .const import (
+    DATACENTERS_URL,
+    DEFAULT_API_URL,
+    DEVICE_FIELDS,
+    REGION_API_URLS,
+    RSA_HEX_KEY,
+    RSA_PRIVATE_SIGN,
+)
 
 
 class PhilipsHomeAccessAPI:
@@ -17,6 +24,8 @@ class PhilipsHomeAccessAPI:
         self.region_code = region_code
         self.token = None
         self.uid = None
+        self.base_url = REGION_API_URLS.get(region_code, DEFAULT_API_URL)
+        self.device_list_code = None
 
     def _mask(self, value, keep=4):
         if not value:
@@ -74,6 +83,17 @@ class PhilipsHomeAccessAPI:
             "gateway": None,
         }
 
+    def _resolve_base_url(self):
+        """Refresh a regional API host from the datacenter map; keep the fallback on failure."""
+        try:
+            response = requests.post(DATACENTERS_URL, headers={"reqSource": "app"}, json={}, timeout=10)
+            for center in response.json()["data"]:
+                url = center.get("apiAddr") or ""
+                if center.get("code") == self.region_code and url.startswith("https://"):
+                    self.base_url = url.rstrip("/")
+        except Exception as err:
+            _LOGGER.debug("Datacenter lookup failed, using %s: %r", self.base_url, err)
+
     def login(self):
         url = "https://user-oneness.juziwulian.com/homeaccess/oauth/login"
         headers = {
@@ -123,6 +143,8 @@ class PhilipsHomeAccessAPI:
             if user.get("code") == self.region_code:
                 self.token = user.get("token")
                 self.uid = user.get("uid")
+                if self.region_code in REGION_API_URLS:
+                    self._resolve_base_url()
                 _LOGGER.debug(
                     "Login success: region=%s uid=%s token_present=%s",
                     self.region_code,
@@ -135,7 +157,7 @@ class PhilipsHomeAccessAPI:
         raise Exception("region_not_found")
 
     def get_devices(self):
-        url = "https://api.idlespacetech.com/homeaccess/device/list"
+        url = f"{self.base_url}/homeaccess/device/list"
         headers = {
             "token": self.token,
             "reqSource": "app",
@@ -157,7 +179,15 @@ class PhilipsHomeAccessAPI:
             _LOGGER.debug("get_devices returned non-JSON response")
             raise
 
-        devices = data.get("data", {}).get("wifiList", [])
+        self.device_list_code = data.get("code")
+        devices = [
+            {key: device[key] for key in DEVICE_FIELDS if key in device}
+            for device in (data.get("data") or {}).get("wifiList") or []
+        ]
+        for device in devices:
+            # Some regions omit deviceType; a named device is a lock.
+            if not device.get("deviceType") and device.get("lockNickname"):
+                device["deviceType"] = "LOCK"
         _LOGGER.debug(
             "get_devices response code=%s device_count=%s",
             data.get("code"),
@@ -170,7 +200,7 @@ class PhilipsHomeAccessAPI:
         from Crypto.Hash import SHA256
         from Crypto.Signature import pkcs1_15
 
-        url = "https://api.idlespacetech.com/v4/device/query-device-attr"
+        url = f"{self.base_url}/v4/device/query-device-attr"
         current_time_ms = int(time.time() * 1000)
 
         headers = {
@@ -239,7 +269,7 @@ class PhilipsHomeAccessAPI:
         return base64.b64encode(pkcs1_15.new(key).sign(h)).decode()
 
     def set_auto_lock_mode(self, esn, enabled):
-        url = "https://api.idlespacetech.com/v3/api/device/set-am-mode"
+        url = f"{self.base_url}/v3/api/device/set-am-mode"
         mode = 0 if enabled else 1
 
         payload = {
@@ -263,7 +293,7 @@ class PhilipsHomeAccessAPI:
         return out
 
     def set_auto_lock_time(self, esn, seconds):
-        url = "https://api.idlespacetech.com/v3/api/device/set-auto-lock-time"
+        url = f"{self.base_url}/v3/api/device/set-auto-lock-time"
 
         payload = {
             "esn": esn,
@@ -314,7 +344,7 @@ class PhilipsHomeAccessAPI:
         }
 
         if transport["mode"] == "gateway":
-            url = f"https://api.idlespacetech.com/v3/gateway/set-lock-{'close' if lock_it else 'open'}"
+            url = f"{self.base_url}/v3/gateway/set-lock-{'close' if lock_it else 'open'}"
             payload_to_sign = {
                 "esn": transport["lock"]["wifiSN"],
                 "mac": self._normalize_mac(transport["lock"].get("mac", "")),
@@ -323,7 +353,7 @@ class PhilipsHomeAccessAPI:
                 "reqTime": str(current_time_ms),
             }
         else:
-            url = f"https://api.idlespacetech.com/v3/device/{'close' if lock_it else 'open'}-device"
+            url = f"{self.base_url}/v3/device/{'close' if lock_it else 'open'}-device"
             payload_to_sign = {
                 "esn": esn,
                 "userNumberId": 0,

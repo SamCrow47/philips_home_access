@@ -5,6 +5,20 @@ DEFAULT_SCAN_INTERVAL_MINUTES = 1
 MIN_SCAN_INTERVAL_MINUTES = 1
 MAX_SCAN_INTERVAL_MINUTES = 60
 REGIONS = ["PhilipsNorthAmerica", "PhilipsSingapore", "PhilipsOneness"]
+DEFAULT_API_URL = "https://api.idlespacetech.com"
+DATACENTERS_URL = "https://user-oneness.juziwulian.com/datacenters"
+# Regions served by their own host (fallback if the datacenter map is unreachable).
+REGION_API_URLS = {"PhilipsSingapore": "https://app-sg.cone-x.com"}
+# Regions where only lock state and sensors are verified: no settings or attribute queries.
+BASIC_REGIONS = {"PhilipsSingapore"}
+# Regions where the lock/unlock endpoint is unverified. Remove a region to enable commands.
+COMMANDS_DISABLED_REGIONS = {"PhilipsSingapore"}
+# The device list also carries secrets (p2pPassword, randomCode, user PINs); keep only these.
+DEVICE_FIELDS = (
+    "wifiSN", "lockNickname", "deviceType", "productModel", "masterSn", "mac",
+    "lockSoftwareVersion", "wifiVersion", "gatewayVersion",
+    "openStatus", "power", "rssi", "online", "amMode", "autoLockTime",
+)
 RSA_HEX_KEY = "30819f300d06092a864886f70d010101050003818d0030818902818100c086f7d52c6ac9fccdf1a549d3d7194ddf41355044b1840986985c93c77a77be9c45e33318a548f01dc902be0ff3bd9c2135382c9b708d4fb2c0744f250a5d982b8068519e8861b6d748e6b4dbf6eb0125f8923a4e3db4dc6837d8b9dd8215641b6bde5de5d95fdc97fd6777933f034aed84342c30d630e43a2f1a06a9c2dc890203010001"
 RSA_PRIVATE_SIGN = """-----BEGIN RSA PRIVATE KEY-----
 MIICdwIBADANBgkqhkiG9w0BAQEFAASCAmEwggJdAgEAAoGBAOlqfLIYbh+4br4o/spj
