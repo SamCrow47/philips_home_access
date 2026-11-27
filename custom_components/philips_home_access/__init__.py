@@ -58,7 +58,7 @@ async def async_setup_entry(hass, entry):
     from homeassistant.exceptions import ConfigEntryAuthFailed
     
     _LOGGER.warning("PHILIPS_HOME_ACCESS startup test loaded")
-    _LOGGER.debug("Setting up entry %s for username=%s region=%s", entry.entry_id, entry.data.get("username"), entry.data.get("region"))
+    _LOGGER.debug("Setting up entry %s region=%s", entry.entry_id, entry.data.get("region"))
 
     api = PhilipsHomeAccessAPI(
         entry.data["username"],
@@ -84,8 +84,11 @@ async def async_setup_entry(hass, entry):
     hass.data[DOMAIN][f"{entry.entry_id}_auth_invalid"] = False
     hass.data[DOMAIN][f"{entry.entry_id}_update_listener"] = entry.add_update_listener(_async_reload_entry)
 
-    _LOGGER.debug("Forwarding entry %s to platforms: %s", entry.entry_id, _platforms(entry))
-    await hass.config_entries.async_forward_entry_setups(entry, _platforms(entry))
+    # Reauth can change the region before unload runs, so remember what was actually loaded.
+    platforms = _platforms(entry)
+    hass.data[DOMAIN][f"{entry.entry_id}_platforms"] = platforms
+    _LOGGER.debug("Forwarding entry %s to platforms: %s", entry.entry_id, platforms)
+    await hass.config_entries.async_forward_entry_setups(entry, platforms)
 
     async def _auth_watchdog(now):
         try:
@@ -133,8 +136,10 @@ async def async_unload_entry(hass, entry):
     if unsub_update_listener:
         unsub_update_listener()
 
-    unload_ok = await hass.config_entries.async_unload_platforms(entry, _platforms(entry))
+    platforms = hass.data[DOMAIN].get(f"{entry.entry_id}_platforms", _platforms(entry))
+    unload_ok = await hass.config_entries.async_unload_platforms(entry, platforms)
     if unload_ok:
+        hass.data[DOMAIN].pop(f"{entry.entry_id}_platforms", None)
         hass.data[DOMAIN].pop(entry.entry_id, None)
     return unload_ok
 

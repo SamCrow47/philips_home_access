@@ -4,10 +4,12 @@ import requests
 import base64
 import binascii
 import logging
+from urllib.parse import urlparse
 
 _LOGGER = logging.getLogger(__name__)
 
 from .const import (
+    COMMANDS_DISABLED_REGIONS,
     DATACENTERS_URL,
     DEFAULT_API_URL,
     DEVICE_FIELDS,
@@ -35,6 +37,10 @@ class PhilipsHomeAccessAPI:
             return "*" * len(value)
         return f"{value[:keep]}***"
     
+    def _require_commands_enabled(self):
+        if self.region_code in COMMANDS_DISABLED_REGIONS:
+            raise RuntimeError(f"Commands are disabled for region {self.region_code}")
+
     def _find_device(self, devices, wifi_sn):
         for device in devices:
             if device.get("wifiSN") == wifi_sn:
@@ -89,8 +95,12 @@ class PhilipsHomeAccessAPI:
             response = requests.post(DATACENTERS_URL, headers={"reqSource": "app"}, json={}, timeout=10)
             for center in response.json()["data"]:
                 url = center.get("apiAddr") or ""
-                if center.get("code") == self.region_code and url.startswith("https://"):
+                parsed = urlparse(url)
+                # The session token is sent to this host: require plain https with a hostname.
+                if (center.get("code") == self.region_code and parsed.scheme == "https"
+                        and parsed.hostname and not parsed.username):
                     self.base_url = url.rstrip("/")
+                    break
         except Exception as err:
             _LOGGER.debug("Datacenter lookup failed, using %s: %r", self.base_url, err)
 
@@ -269,6 +279,7 @@ class PhilipsHomeAccessAPI:
         return base64.b64encode(pkcs1_15.new(key).sign(h)).decode()
 
     def set_auto_lock_mode(self, esn, enabled):
+        self._require_commands_enabled()
         url = f"{self.base_url}/v3/api/device/set-am-mode"
         mode = 0 if enabled else 1
 
@@ -293,6 +304,7 @@ class PhilipsHomeAccessAPI:
         return out
 
     def set_auto_lock_time(self, esn, seconds):
+        self._require_commands_enabled()
         url = f"{self.base_url}/v3/api/device/set-auto-lock-time"
 
         payload = {
@@ -326,6 +338,7 @@ class PhilipsHomeAccessAPI:
         from Crypto.Hash import SHA256
         from Crypto.Signature import pkcs1_15
 
+        self._require_commands_enabled()
         transport = self._get_lock_transport_info(esn)
         current_time_ms = int(time.time() * 1000)
 
@@ -367,11 +380,6 @@ class PhilipsHomeAccessAPI:
         payload_to_sign["sign"] = base64.b64encode(pkcs1_15.new(key).sign(h)).decode()
 
         final_json = json.dumps(payload_to_sign, separators=(",", ":")).encode()
-
-        _LOGGER.debug(
-            "payload: %s",
-            final_json
-        )
 
         encrypt_key = RSA.import_key(binascii.unhexlify(RSA_HEX_KEY))
         cipher = PKCS1_v1_5.new(encrypt_key)

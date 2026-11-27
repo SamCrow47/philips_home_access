@@ -14,7 +14,7 @@ async def async_setup_entry(hass, entry, async_add_entities):
     api = hass.data[DOMAIN][entry.entry_id]
     devices = await hass.async_add_executor_job(api.get_devices)
 
-    lock_devices = [device for device in devices if device.get("deviceType") == "LOCK"]
+    lock_devices = [d for d in devices if d.get("deviceType") == "LOCK" and d.get("wifiSN")]
     async_add_entities([PhilipsHomeAccessLock(api, entry, device) for device in lock_devices], update_before_add=True)
 
 class PhilipsHomeAccessLock(LockEntity):
@@ -59,20 +59,20 @@ class PhilipsHomeAccessLock(LockEntity):
 
     async def async_lock(self, **kwargs):
         self._check_commands_enabled()
-        _LOGGER.warning("lock: lock requested for esn=%s", self._esn)
+        _LOGGER.debug("lock: lock requested for esn=%s", self._api._mask(self._esn))
         self._skip_poll_until = datetime.utcnow() + timedelta(seconds=30)
         resp = await self.hass.async_add_executor_job(self._api.set_lock_state, self._esn, True)
-        _LOGGER.warning("lock: lock response for esn=%s: %s", self._esn, resp)
+        _LOGGER.debug("lock: lock response code=%s", resp.get("code") if isinstance(resp, dict) else None)
         if isinstance(resp, dict) and resp.get("code") == 200:
             self._attr_is_locked = True
         self.async_write_ha_state()
 
     async def async_unlock(self, **kwargs):
         self._check_commands_enabled()
-        _LOGGER.warning("lock: unlock requested for esn=%s", self._esn)
+        _LOGGER.debug("lock: unlock requested for esn=%s", self._api._mask(self._esn))
         self._skip_poll_until = datetime.utcnow() + timedelta(seconds=30)
         resp = await self.hass.async_add_executor_job(self._api.set_lock_state, self._esn, False)
-        _LOGGER.warning("lock: unlock response for esn=%s: %s", self._esn, resp)
+        _LOGGER.debug("lock: unlock response code=%s", resp.get("code") if isinstance(resp, dict) else None)
         if isinstance(resp, dict) and resp.get("code") == 200:
             self._attr_is_locked = False
         self.async_write_ha_state()
@@ -83,10 +83,13 @@ class PhilipsHomeAccessLock(LockEntity):
             return
         try:
             devices = await self.hass.async_add_executor_job(self._api.get_devices)
-            self._attr_available = True
             for device in devices:
                 if device.get("wifiSN") == self._esn:
-                    self._attr_is_locked = (device.get("openStatus") == 1)
+                    # Offline lock: openStatus is stale, don't present it as live.
+                    self._attr_available = device.get("online") not in (0, "0")
+                    status = device.get("openStatus")
+                    # Missing status means unknown, never "unlocked".
+                    self._attr_is_locked = None if status in (None, "") else str(status) == "1"
                     return
             # Missing from the list (e.g. expired session): don't keep showing a stale state.
             self._attr_available = False
