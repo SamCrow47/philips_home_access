@@ -88,8 +88,8 @@ class PhilipsHomeAccessLock(LockEntity):
                     # Offline lock: openStatus is stale, don't present it as live.
                     self._attr_available = device.get("online") not in (0, "0")
                     status = device.get("openStatus")
-                    # Missing status means unknown, never "unlocked".
-                    self._attr_is_locked = None if status in (None, "") else str(status) == "1"
+                    # Only the two known values; anything else is unknown, never "unlocked".
+                    self._attr_is_locked = {"1": True, "2": False}.get(str(status))
                     return
             # Missing from the list (e.g. expired session): don't keep showing a stale state.
             self._attr_available = False

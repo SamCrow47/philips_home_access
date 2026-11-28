@@ -98,8 +98,9 @@ class PhilipsHomeAccessAPI:
                 parsed = urlparse(url)
                 # The session token is sent to this host: require plain https with a hostname.
                 if (center.get("code") == self.region_code and parsed.scheme == "https"
-                        and parsed.hostname and not parsed.username):
-                    self.base_url = url.rstrip("/")
+                        and parsed.hostname and parsed.username is None and parsed.password is None):
+                    # Host and port only: a path or query would corrupt the request URLs.
+                    self.base_url = f"https://{parsed.netloc}"
                     break
         except Exception as err:
             _LOGGER.debug("Datacenter lookup failed, using %s: %r", self.base_url, err)
