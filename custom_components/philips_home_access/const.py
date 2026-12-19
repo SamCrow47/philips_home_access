@@ -11,7 +11,8 @@ DATACENTERS_URL = "https://user-oneness.juziwulian.com/datacenters"
 REGION_API_URLS = {"PhilipsSingapore": "https://app-sg.cone-x.com"}
 # Regions where only lock state and sensors are verified: no settings or attribute queries.
 BASIC_REGIONS = {"PhilipsSingapore"}
-# Regions where the lock/unlock endpoint is unverified. Remove a region to enable commands.
+# State-only regions: the lock/unlock endpoints do not exist on the host. Commands raise an error and a
+# read-only lock-state binary sensor is added. Remove a region to enable commands.
 COMMANDS_DISABLED_REGIONS = {"PhilipsSingapore"}
 # The device list also carries secrets (p2pPassword, randomCode, user PINs); keep only these.
 DEVICE_FIELDS = (

@@ -24,7 +24,7 @@ Let me know if your lock works or help me add support it.
 
 ## Notes
 
-- `PhilipsSingapore` accounts: lock state, battery and signal only. Lock/unlock and auto-lock settings are not supported yet.
+- `PhilipsSingapore` accounts are state only: lock state, battery and signal. The lock/unlock and auto-lock endpoints do not exist on the Singapore host, so the lock entity's lock/unlock raises an error. A read-only `binary_sensor` "<name> Lock state" (device class lock) shows the same state without controls; use it on dashboards.
 - You can not be logged in to the Philips Home Access app and this integration at the same time. Logging in to one will sign you out of the other.
 - I have only added basic sensors for this, but I'm open to adding more support (getting other data about the lock, adjusting settings, etc.)
 - This integration is a work in progress. I only have 1 lock so my testing was limited.

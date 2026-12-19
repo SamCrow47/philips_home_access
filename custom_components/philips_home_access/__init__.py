@@ -6,16 +6,19 @@ from homeassistant.components.persistent_notification import async_create as per
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.issue_registry import IssueSeverity
 
-from .const import BASIC_REGIONS, DOMAIN
+from .const import BASIC_REGIONS, COMMANDS_DISABLED_REGIONS, DOMAIN
 
 _LOGGER = logging.getLogger(__name__)
 PLATFORMS = ["lock", "sensor", "switch", "number"]
 ISSUE_AUTH = "auth_invalid"
 
 def _platforms(entry):
-    if entry.data["region"] in BASIC_REGIONS:
-        return ["lock", "sensor"]
-    return PLATFORMS
+    region = entry.data["region"]
+    platforms = ["lock", "sensor"] if region in BASIC_REGIONS else list(PLATFORMS)
+    if region in COMMANDS_DISABLED_REGIONS:
+        # State only: a read-only twin of the lock, without lock/unlock controls.
+        platforms.append("binary_sensor")
+    return platforms
 
 def _issue_id(entry_id: str) -> str:
     return f"{ISSUE_AUTH}_{entry_id}"

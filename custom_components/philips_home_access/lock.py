@@ -7,6 +7,7 @@ from homeassistant.helpers.device_registry import DeviceInfo
 
 from .const import CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL_MINUTES
 from .const import COMMANDS_DISABLED_REGIONS, DOMAIN
+from .state import lock_state
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -54,7 +55,8 @@ class PhilipsHomeAccessLock(LockEntity):
     def _check_commands_enabled(self):
         if self._api.region_code in COMMANDS_DISABLED_REGIONS:
             raise HomeAssistantError(
-                f"Lock/unlock is not yet supported for region {self._api.region_code}; use the Philips app."
+                f"This lock is state only: remote lock/unlock is not available for region "
+                f"{self._api.region_code}. Use the keypad, fingerprint or key."
             )
 
     async def async_lock(self, **kwargs):
@@ -85,11 +87,7 @@ class PhilipsHomeAccessLock(LockEntity):
             devices = await self.hass.async_add_executor_job(self._api.get_devices)
             for device in devices:
                 if device.get("wifiSN") == self._esn:
-                    # Offline lock: openStatus is stale, don't present it as live.
-                    self._attr_available = device.get("online") not in (0, "0")
-                    status = device.get("openStatus")
-                    # Only the two known values; anything else is unknown, never "unlocked".
-                    self._attr_is_locked = {"1": True, "2": False}.get(str(status))
+                    self._attr_available, self._attr_is_locked = lock_state(device)
                     return
             # Missing from the list (e.g. expired session): don't keep showing a stale state.
             self._attr_available = False
